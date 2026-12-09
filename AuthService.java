@@ -11,14 +11,14 @@ public class AuthService implements Serializable {
     private static Map<String, UserCredentials> userDatabase = new HashMap<>();
 
     static {
-        // Seed initial default accounts
+        // Seed initial default accounts (automatically hashed via registerUser)
         registerUser("student", "password123", "student");
         registerUser("teacher", "teacher123", "instructor");
         registerUser("admin", "admin2026", "admin");
     }
 
     public static class UserCredentials implements Serializable {
-        private String password;
+        private String password; // Now stores "salt$hash"
         private String role; // "student", "instructor", "admin"
 
         public UserCredentials(String password, String role) {
@@ -32,7 +32,13 @@ public class AuthService implements Serializable {
 
     public static void registerUser(String username, String password, String role) {
         if (username != null && !username.trim().isEmpty() && password != null && role != null) {
-            userDatabase.put(username.trim(), new UserCredentials(password, role.trim().toLowerCase()));
+            try {
+                // Call hashing.java to hash the password before saving
+                String hashedPassword = hashing.hashPassword(password);
+                userDatabase.put(username.trim(), new UserCredentials(hashedPassword, role.trim().toLowerCase()));
+            } catch (Exception e) {
+                throw new RuntimeException("Failed to hash password during registration", e);
+            }
         }
     }
 
@@ -40,7 +46,13 @@ public class AuthService implements Serializable {
         if (username == null || password == null) return false;
         String key = username.trim();
         if (userDatabase.containsKey(key)) {
-            return userDatabase.get(key).getPassword().equals(password);
+            try {
+                // Call hashing.java to verify the raw password against the stored "salt$hash"
+                String storedHash = userDatabase.get(key).getPassword();
+                return hashing.verify(password, storedHash);
+            } catch (Exception e) {
+                return false;
+            }
         }
         return false;
     }
@@ -73,10 +85,15 @@ public class AuthService implements Serializable {
         }
         String key = username.trim();
         if (userDatabase.containsKey(key)) {
-            UserCredentials creds = userDatabase.get(key);
-            // Update credentials while preserving the user's role
-            userDatabase.put(key, new UserCredentials(newPassword, creds.getRole()));
-            return true;
+            try {
+                UserCredentials creds = userDatabase.get(key);
+                // Hash the new password before updating
+                String hashedNewPassword = hashing.hashPassword(newPassword);
+                userDatabase.put(key, new UserCredentials(hashedNewPassword, creds.getRole()));
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
         }
         return false;
     }
